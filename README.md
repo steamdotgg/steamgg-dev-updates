@@ -9,6 +9,15 @@ Post your CI build updates to your game page on [steam.gg](https://steam.gg), un
 - Sends a Discord-style embed, so the same update can go to your Discord too.
 - No dependencies. Node.js 20 or later.
 - Never fails your build.
+- Works with Jenkins, GitHub Actions, Gitea Actions, Woodpecker, Drone and GitLab CI.
+
+The same update in Discord and on the game page (example: Endless Alice's build bot):
+
+| Discord | steam.gg |
+| --- | --- |
+| ![The update as a Discord message](docs/images/discord-dev-update.png) | ![The same update under Announcements → Dev updates on steam.gg](docs/images/steamgg-dev-update.en.png) |
+
+Filtering, line by line:
 
 ```
 Feat: Add Dark Pursuit                         → published
@@ -30,7 +39,7 @@ The URL is the credential. Anyone who has it can post to your game page. Store i
 In your game's repository:
 
 ```sh
-DEV_UPDATE_FROM=<commit of your last build> npx --yes github:OWNER/steamgg-dev-updates#v1.0.0 --dry-run
+DEV_UPDATE_FROM=<commit of your last build> npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0 --dry-run
 ```
 
 `--dry-run` prints the update and every withheld line with the reason, and sends nothing. Check it before you turn it on.
@@ -45,7 +54,7 @@ Run it after a successful build, with `STEAMGG_WEBHOOK_URL` from your secret sto
 post {
   success {
     withCredentials([string(credentialsId: 'steamgg-dev-updates-webhook', variable: 'STEAMGG_WEBHOOK_URL')]) {
-      sh 'npx --yes github:OWNER/steamgg-dev-updates#v1.0.0'
+      sh 'npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0'
     }
   }
 }
@@ -58,13 +67,30 @@ post {
   if: success()
   env:
     STEAMGG_WEBHOOK_URL: ${{ secrets.STEAMGG_WEBHOOK_URL }}
-    GITHUB_EVENT_BEFORE: ${{ github.event.before }}
-  run: npx --yes github:OWNER/steamgg-dev-updates#v1.0.0
+    DEV_UPDATE_FROM: ${{ github.event.before }}
+  run: npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0
 ```
+
+**Gitea** — pick the CI your Gitea runs:
+
+- **Gitea Actions**: put the workflow in `.gitea/workflows/`. It is the GitHub Actions example with `gitea.event.before` (`github.event.before` works too). Add the secret under Repository → Settings → Actions → Secrets. Gitea does not allow secret or variable names that start with `GITHUB_`, `GITEA_` or `CI`. [examples/gitea-actions/dev-update.yml](examples/gitea-actions/dev-update.yml)
+- **Jenkins triggered by a Gitea webhook**: use the Jenkins example as is.
+- **Woodpecker CI**: `CI_PREV_COMMIT_SHA` and `CI_COMMIT_SHA` are read automatically; expose the secret with `from_secret`. [examples/woodpecker/.woodpecker.yml](examples/woodpecker/.woodpecker.yml)
+- **Drone CI**: `DRONE_COMMIT_BEFORE` and `DRONE_COMMIT_SHA` are read automatically; expose the secret with `from_secret`. [examples/drone/.drone.yml](examples/drone/.drone.yml)
+
+Gitea's merge commits (`Merge pull request 'x' (#12) from a into b`) are skipped like any other merge.
 
 **GitLab CI** — `CI_COMMIT_BEFORE_SHA` and `CI_COMMIT_SHA` are read automatically; add `STEAMGG_WEBHOOK_URL` as a masked variable.
 
-Full files: [examples/jenkins/Jenkinsfile](examples/jenkins/Jenkinsfile), [examples/github-actions/dev-update.yml](examples/github-actions/dev-update.yml).
+Full files: [examples/jenkins/Jenkinsfile](examples/jenkins/Jenkinsfile), [examples/github-actions/dev-update.yml](examples/github-actions/dev-update.yml), and the Gitea examples above.
+
+### Shallow clones
+
+Most CI systems clone only the latest commits. The script needs every commit since the previous build: use `fetch-depth: 0` with `actions/checkout`, or run `git fetch --unshallow || true` before it. A push that creates a branch has no previous commit; then only the newest commit is used.
+
+### Runners without internet access
+
+`npx github:…` downloads this package from github.com. If your runners cannot reach it, copy this repository into your own Git server (or into your game's repository as a folder or submodule) and run `node <path>/bin/publish-dev-update.js` instead. There is nothing to install.
 
 Pin a release tag (`#v1.0.0`) so a change here never surprises your build. Elsewhere, set `DEV_UPDATE_FROM` and `DEV_UPDATE_TO` yourself.
 

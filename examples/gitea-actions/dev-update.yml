@@ -1,0 +1,41 @@
+# Gitea Actions: put this in .gitea/workflows/ of your repository, or copy the
+# "Publish dev update" step into your existing build workflow, after the build steps.
+#
+# 1. Repository → Settings → Actions → Secrets → Add secret:
+#    STEAMGG_WEBHOOK_URL = the webhook URL from the steam.gg game team page
+# 2. Optional variables (Settings → Actions → Variables): PUBLIC_BLOCK_WORDS, PUBLIC_ISSUE_KEYS.
+#    Gitea does not allow secret or variable names starting with GITHUB_, GITEA_ or CI.
+# 3. The runner downloads actions and this package from github.com. If it cannot reach
+#    github.com, see "Runners without internet access" in the README.
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the full history, to read every commit since the previous push
+
+      - name: Build
+        run: echo "Your build steps"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Publish dev update to steam.gg
+        if: success()
+        env:
+          STEAMGG_WEBHOOK_URL: ${{ secrets.STEAMGG_WEBHOOK_URL }}
+          DEV_UPDATE_FROM: ${{ gitea.event.before }}
+          DEV_UPDATE_STATUS: Internal testing
+          PUBLIC_BLOCK_WORDS: ${{ vars.PUBLIC_BLOCK_WORDS }}
+          PUBLIC_ISSUE_KEYS: ${{ vars.PUBLIC_ISSUE_KEYS }}
+        # Pin a release tag so a change here never surprises your build.
+        run: npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0

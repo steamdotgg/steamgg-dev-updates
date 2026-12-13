@@ -49,3 +49,36 @@ test("exits 0 without a URL or with nothing public", () => {
   const out = execFileSync(process.execPath, [CLI], { cwd: dir, encoding: "utf8", env: { ...process.env, STEAMGG_WEBHOOK_URL: "" } });
   assert.match(out, /Nothing to send/);
 });
+
+test("reads the range from Gitea Actions, Woodpecker and Drone, and ignores an all-zero start", () => {
+  const { dir, git, commit } = repo();
+  commit("Feat: Before the range");
+  const base = git("rev-parse", "HEAD").trim();
+  commit("Fix: Inside the range");
+  const head = git("rev-parse", "HEAD").trim();
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(DEV_UPDATE_|GIT_|GITHUB_|CI_|DRONE_|GITEA_)/.test(key)));
+  const run = (vars) => {
+    const out = execFileSync(process.execPath, [CLI, "--dry-run"], { cwd: dir, encoding: "utf8", env: { ...clean, ...vars } });
+    return JSON.parse(out.slice(out.indexOf("{"))).embeds[0].description;
+  };
+  for (const vars of [
+    { DEV_UPDATE_FROM: base, GITHUB_SHA: head, GITEA_ACTIONS: "true" },
+    { CI_PREV_COMMIT_SHA: base, CI_COMMIT_SHA: head },
+    { DRONE_COMMIT_BEFORE: base, DRONE_COMMIT_SHA: head },
+  ]) {
+    const description = run(vars);
+    assert.match(description, /Inside the range/);
+    assert.doesNotMatch(description, /Before the range/);
+  }
+  // A new branch is pushed with an all-zero "before": only the newest commit is used.
+  const fresh = run({ DEV_UPDATE_FROM: "0".repeat(40), GITHUB_SHA: head });
+  assert.match(fresh, /Inside the range/);
+  assert.doesNotMatch(fresh, /Before the range/);
+});
+
+test("Gitea's merge message format is withheld", () => {
+  const { filterPublicChanges, loadPublicFilter } = require("../src/public-filter");
+  const result = filterPublicChanges(["Merge pull request 'master' (#1144) from master into dev"], loadPublicFilter({}));
+  assert.deepEqual(result.withheld.map((item) => item.reason), ["merge"]);
+});

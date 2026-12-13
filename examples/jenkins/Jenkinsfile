@@ -31,7 +31,7 @@ pipeline {
       withCredentials([string(credentialsId: 'steamgg-dev-updates-webhook', variable: 'STEAMGG_WEBHOOK_URL')]) {
         // Pin a release tag so a change here never surprises your build.
         // On Windows agents use bat instead of sh.
-        sh 'npx --yes github:OWNER/steamgg-dev-updates#v1.0.0'
+        sh 'npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0'
       }
     }
   }

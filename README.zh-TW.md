@@ -9,6 +9,15 @@
 - 送出的是 Discord 格式的 embed，同一則也能發到你的 Discord。
 - 不需要安裝任何套件，Node.js 20 以上即可。
 - 不會讓建置失敗。
+- 支援 Jenkins、GitHub Actions、Gitea Actions、Woodpecker、Drone 與 GitLab CI。
+
+同一則更新在 Discord 與遊戲頁的樣子（範例：Endless Alice 的建置機器人）：
+
+| Discord | steam.gg |
+| --- | --- |
+| ![Discord 上的更新訊息](docs/images/discord-dev-update.png) | ![steam.gg 遊戲頁「公告 → 開發進度」上的同一則更新](docs/images/steamgg-dev-update.zh-TW.png) |
+
+逐行過濾的結果：
 
 ```
 Feat: Add Dark Pursuit                         → 公開
@@ -30,7 +39,7 @@ Merge pull request (#1144) from master into dev → 不公開（合併一律略�
 在遊戲的 repository 裡：
 
 ```sh
-DEV_UPDATE_FROM=<上次建置的 commit> npx --yes github:OWNER/steamgg-dev-updates#v1.0.0 --dry-run
+DEV_UPDATE_FROM=<上次建置的 commit> npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0 --dry-run
 ```
 
 `--dry-run` 會印出要發的內容，以及每一行被擋下的原因，不會送出。正式啟用前請先確認。
@@ -39,7 +48,7 @@ Windows PowerShell：
 
 ```powershell
 $env:DEV_UPDATE_FROM = "<上次建置的 commit>"
-npx --yes github:OWNER/steamgg-dev-updates#v1.0.0 --dry-run
+npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0 --dry-run
 ```
 
 ## 3. 加進 CI
@@ -52,7 +61,7 @@ npx --yes github:OWNER/steamgg-dev-updates#v1.0.0 --dry-run
 post {
   success {
     withCredentials([string(credentialsId: 'steamgg-dev-updates-webhook', variable: 'STEAMGG_WEBHOOK_URL')]) {
-      sh 'npx --yes github:OWNER/steamgg-dev-updates#v1.0.0'   // Windows agent 改用 bat
+      sh 'npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0'   // Windows agent 改用 bat
     }
   }
 }
@@ -65,13 +74,30 @@ post {
   if: success()
   env:
     STEAMGG_WEBHOOK_URL: ${{ secrets.STEAMGG_WEBHOOK_URL }}
-    GITHUB_EVENT_BEFORE: ${{ github.event.before }}
-  run: npx --yes github:OWNER/steamgg-dev-updates#v1.0.0
+    DEV_UPDATE_FROM: ${{ github.event.before }}
+  run: npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0
 ```
+
+**Gitea**：依你的 Gitea 搭配的 CI 選擇：
+
+- **Gitea Actions**：workflow 放在 `.gitea/workflows/`。寫法與 GitHub Actions 相同，起點用 `gitea.event.before`（`github.event.before` 也可以）。密鑰在 Repository → Settings → Actions → Secrets 新增。Gitea 不允許密鑰或變數名稱以 `GITHUB_`、`GITEA_`、`CI` 開頭。[examples/gitea-actions/dev-update.yml](examples/gitea-actions/dev-update.yml)
+- **由 Gitea webhook 觸發的 Jenkins**：直接用上面的 Jenkins 範例。
+- **Woodpecker CI**：會自動讀 `CI_PREV_COMMIT_SHA` 與 `CI_COMMIT_SHA`；密鑰用 `from_secret` 帶入。[examples/woodpecker/.woodpecker.yml](examples/woodpecker/.woodpecker.yml)
+- **Drone CI**：會自動讀 `DRONE_COMMIT_BEFORE` 與 `DRONE_COMMIT_SHA`；密鑰用 `from_secret` 帶入。[examples/drone/.drone.yml](examples/drone/.drone.yml)
+
+Gitea 的合併 commit（`Merge pull request 'x' (#12) from a into b`）和其他合併一樣會略過。
 
 **GitLab CI**：會自動讀 `CI_COMMIT_BEFORE_SHA` 與 `CI_COMMIT_SHA`；把 `STEAMGG_WEBHOOK_URL` 設成 masked variable。
 
-完整檔案：[examples/jenkins/Jenkinsfile](examples/jenkins/Jenkinsfile)、[examples/github-actions/dev-update.yml](examples/github-actions/dev-update.yml)。
+完整檔案：[examples/jenkins/Jenkinsfile](examples/jenkins/Jenkinsfile)、[examples/github-actions/dev-update.yml](examples/github-actions/dev-update.yml)，以及上面的 Gitea 範例。
+
+### Shallow clone
+
+多數 CI 只會抓最近的 commit，但腳本需要上次建置之後的所有 commit：`actions/checkout` 設 `fetch-depth: 0`，或在執行前加上 `git fetch --unshallow || true`。建立新分支的 push 沒有「上一個 commit」，這時只取最新一個 commit。
+
+### Runner 無法連到外網
+
+`npx github:…` 會從 github.com 下載這個套件。如果 runner 連不到 github.com，請把這個 repository 複製到你們自己的 Git 伺服器（或放進遊戲 repository 當資料夾或 submodule），改用 `node <路徑>/bin/publish-dev-update.js` 執行。不需要安裝任何套件。
 
 請固定版本標籤（`#v1.0.0`），這裡的更新才不會突然改變你的建置。其他 CI 請自行設定 `DEV_UPDATE_FROM` 與 `DEV_UPDATE_TO`。
 

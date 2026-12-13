@@ -1,0 +1,26 @@
+# Woodpecker CI (often paired with Gitea): add the "dev-update" step after your build steps.
+#
+# 1. Repository settings → Secrets → add steamgg_webhook_url with the webhook URL from the
+#    steam.gg game team page.
+# 2. Woodpecker sets CI_PREV_COMMIT_SHA and CI_COMMIT_SHA, so the update covers every commit since
+#    the previous pipeline. The default clone is shallow; the fetch below gets the history those
+#    commits need.
+
+steps:
+  build:
+    image: node:20
+    commands:
+      - echo "Your build steps"
+
+  dev-update:
+    image: node:20
+    environment:
+      STEAMGG_WEBHOOK_URL:
+        from_secret: steamgg_webhook_url
+      DEV_UPDATE_STATUS: Internal testing
+    commands:
+      - git fetch --unshallow || true
+      # Pin a release tag so a change here never surprises your build.
+      - npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0
+    when:
+      - event: push

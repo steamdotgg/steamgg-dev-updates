@@ -8,8 +8,10 @@
 // Range, first one set wins:
 //   DEV_UPDATE_FROM / DEV_UPDATE_TO                  set it yourself
 //   GIT_PREVIOUS_SUCCESSFUL_COMMIT / GIT_COMMIT      Jenkins Git plugin
-//   GITHUB_EVENT_BEFORE / GITHUB_SHA                 GitHub Actions (pass github.event.before yourself)
+//   GITHUB_EVENT_BEFORE / GITHUB_SHA                 GitHub Actions, Gitea Actions (pass the start as DEV_UPDATE_FROM)
 //   CI_COMMIT_BEFORE_SHA / CI_COMMIT_SHA             GitLab CI
+//   CI_PREV_COMMIT_SHA / CI_COMMIT_SHA               Woodpecker CI
+//   DRONE_COMMIT_BEFORE / DRONE_COMMIT_SHA           Drone CI
 // Without a start, only the newest commit is used.
 //
 // The script never fails your build: it exits 0 whether or not the update was sent.
@@ -26,8 +28,9 @@ const pick = (...names) => names.map((name) => env[name]?.trim()).find((value) =
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 
 async function main() {
-  const to = pick("DEV_UPDATE_TO", "GIT_COMMIT", "GITHUB_SHA", "CI_COMMIT_SHA") || "HEAD";
-  const from = pick("DEV_UPDATE_FROM", "GIT_PREVIOUS_SUCCESSFUL_COMMIT", "GITHUB_EVENT_BEFORE", "CI_COMMIT_BEFORE_SHA");
+  const to = pick("DEV_UPDATE_TO", "GIT_COMMIT", "GITHUB_SHA", "CI_COMMIT_SHA", "DRONE_COMMIT_SHA") || "HEAD";
+  const from = pick("DEV_UPDATE_FROM", "GIT_PREVIOUS_SUCCESSFUL_COMMIT", "GITHUB_EVENT_BEFORE", "CI_COMMIT_BEFORE_SHA",
+    "CI_PREV_COMMIT_SHA", "DRONE_COMMIT_BEFORE");
   const range = from ? [`${from}..${to}`] : ["-1", to];
 
   const subjects = git("log", "--no-merges", "--format=%s", ...range)
