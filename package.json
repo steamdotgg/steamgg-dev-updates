@@ -1,0 +1,27 @@
+{
+  "name": "steamgg-dev-updates",
+  "version": "1.0.0",
+  "description": "Post your CI build updates to your steam.gg game page, keeping internal details out.",
+  "license": "MIT",
+  "main": "src/index.js",
+  "bin": {
+    "steamgg-dev-updates": "bin/publish-dev-update.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "steam.gg",
+    "webhook",
+    "ci",
+    "changelog",
+    "devlog"
+  ]
+}

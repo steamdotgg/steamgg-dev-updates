@@ -1,0 +1,37 @@
+# Copy the "Publish dev update" step into your build workflow, after the build steps.
+#
+# 1. Settings → Secrets and variables → Actions → New repository secret:
+#    STEAMGG_WEBHOOK_URL = the webhook URL from the steam.gg game team page
+# 2. Optional repository variables: PUBLIC_BLOCK_WORDS, PUBLIC_ISSUE_KEYS (see the README).
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the full history, to read every commit since the previous push
+
+      - name: Build
+        run: echo "Your build steps"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Publish dev update to steam.gg
+        if: success()
+        env:
+          STEAMGG_WEBHOOK_URL: ${{ secrets.STEAMGG_WEBHOOK_URL }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+          DEV_UPDATE_STATUS: Internal testing
+          PUBLIC_BLOCK_WORDS: ${{ vars.PUBLIC_BLOCK_WORDS }}
+          PUBLIC_ISSUE_KEYS: ${{ vars.PUBLIC_ISSUE_KEYS }}
+        # Pin a release tag so a change here never surprises your build.
+        run: npx --yes github:OWNER/steamgg-dev-updates#v1.0.0

@@ -1,0 +1,38 @@
+// Add the post { success { ... } } block to your existing pipeline.
+//
+// 1. Jenkins → Manage Credentials → add a "Secret text" credential with the webhook URL,
+//    ID: steamgg-dev-updates-webhook
+// 2. Node.js 20 or later must be on the agent.
+// 3. The Git plugin sets GIT_PREVIOUS_SUCCESSFUL_COMMIT and GIT_COMMIT, so the update covers
+//    every commit since the last successful build.
+
+pipeline {
+  agent any
+
+  environment {
+    // Optional: shape of the update and what stays private. See the README.
+    DEV_UPDATE_TITLE   = 'Build Update'
+    DEV_UPDATE_STATUS  = 'Internal testing'
+    DEV_UPDATE_NOTE    = 'This build is for internal testing and is not a release.'
+    PUBLIC_BLOCK_WORDS = ''
+    PUBLIC_ISSUE_KEYS  = ''
+  }
+
+  stages {
+    stage('Build') {
+      steps {
+        echo 'Your build steps'
+      }
+    }
+  }
+
+  post {
+    success {
+      withCredentials([string(credentialsId: 'steamgg-dev-updates-webhook', variable: 'STEAMGG_WEBHOOK_URL')]) {
+        // Pin a release tag so a change here never surprises your build.
+        // On Windows agents use bat instead of sh.
+        sh 'npx --yes github:OWNER/steamgg-dev-updates#v1.0.0'
+      }
+    }
+  }
+}
