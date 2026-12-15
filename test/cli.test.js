@@ -7,6 +7,10 @@ const path = require("node:path");
 
 const CLI = path.join(__dirname, "..", "bin", "publish-dev-update.js");
 
+// The environment without anything a CI system sets (GITHUB_SHA, CI_COMMIT_SHA…), which the tool reads.
+const CLEAN = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+  !/^(DEV_UPDATE_|GIT_|GITHUB_|CI_|DRONE_|GITEA_|P4|STEAMGG_|PUBLIC_)/.test(key)));
+
 function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dev-update-"));
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
@@ -30,7 +34,7 @@ test("--dry-run prints only public changes, never authors or hashes", () => {
   git("merge", "-q", "--no-ff", "side", "-m", "Merge branch 'side' into dev");
 
   const out = execFileSync(process.execPath, [CLI, "--dry-run"], {
-    cwd: dir, encoding: "utf8", env: { ...process.env, DEV_UPDATE_FROM: base, STEAMGG_WEBHOOK_URL: "" },
+    cwd: dir, encoding: "utf8", env: { ...CLEAN, DEV_UPDATE_FROM: base },
   });
   const sent = JSON.parse(out.slice(out.indexOf("{")));
   const description = sent.embeds[0].description;
@@ -46,7 +50,7 @@ test("--dry-run prints only public changes, never authors or hashes", () => {
 test("exits 0 without a URL or with nothing public", () => {
   const { dir, commit } = repo();
   commit("Refactor: internal cleanup");
-  const out = execFileSync(process.execPath, [CLI], { cwd: dir, encoding: "utf8", env: { ...process.env, STEAMGG_WEBHOOK_URL: "" } });
+  const out = execFileSync(process.execPath, [CLI], { cwd: dir, encoding: "utf8", env: CLEAN });
   assert.match(out, /Nothing to send/);
 });
 
@@ -56,10 +60,8 @@ test("reads the range from Gitea Actions, Woodpecker and Drone, and ignores an a
   const base = git("rev-parse", "HEAD").trim();
   commit("Fix: Inside the range");
   const head = git("rev-parse", "HEAD").trim();
-  const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^(DEV_UPDATE_|GIT_|GITHUB_|CI_|DRONE_|GITEA_)/.test(key)));
   const run = (vars) => {
-    const out = execFileSync(process.execPath, [CLI, "--dry-run"], { cwd: dir, encoding: "utf8", env: { ...clean, ...vars } });
+    const out = execFileSync(process.execPath, [CLI, "--dry-run"], { cwd: dir, encoding: "utf8", env: { ...CLEAN, ...vars } });
     return JSON.parse(out.slice(out.indexOf("{"))).embeds[0].description;
   };
   for (const vars of [
@@ -101,7 +103,7 @@ test("--changes - reads standard input, and --env-file supplies settings", () =>
 
 test("--help, --version, and a wrong option still exits 0", () => {
   const run = (...args) => {
-    const result = require("node:child_process").spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+    const result = require("node:child_process").spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", env: CLEAN });
     return { status: result.status, out: result.stdout + result.stderr };
   };
   assert.match(run("--help").out, /--changes <file>/);
