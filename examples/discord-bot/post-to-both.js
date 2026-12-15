@@ -1,6 +1,6 @@
 // Already announce builds in Discord with your own bot? Filter once, then send the same embed to
 // both places. Copy this module next to your bot, or install the package:
-//   npm install github:steamdotgg/steamgg-dev-updates#v1.0.0
+//   npm install github:steamdotgg/steamgg-dev-updates#v1.1.0
 //
 // The steam.gg step never throws, so a failure there cannot stop your Discord announcement.
 

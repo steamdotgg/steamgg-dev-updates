@@ -38,4 +38,4 @@ jobs:
           PUBLIC_BLOCK_WORDS: ${{ vars.PUBLIC_BLOCK_WORDS }}
           PUBLIC_ISSUE_KEYS: ${{ vars.PUBLIC_ISSUE_KEYS }}
         # Pin a release tag so a change here never surprises your build.
-        run: npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0
+        run: npx --yes github:steamdotgg/steamgg-dev-updates#v1.1.0

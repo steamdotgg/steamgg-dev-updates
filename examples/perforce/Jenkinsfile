@@ -1,0 +1,34 @@
+// Jenkins with the P4 plugin (Perforce / Helix Core), common for Unreal Engine projects.
+//
+// The P4 plugin sets P4_CHANGELIST, the newest changelist in the workspace. It does not say which
+// changelist the previous build had, so this pipeline remembers it: each successful build records
+// DEV_UPDATE_TO, and the next build reads it from the previous successful build as DEV_UPDATE_FROM.
+//
+// 1. Add a "Secret text" credential with the webhook URL, ID: steamgg-dev-updates-webhook
+// 2. Put steamgg-dev-updates-windows-x64.exe (or the Linux build) on the agent, e.g. in Tools\.
+// 3. Optional: set DEV_UPDATE_P4_PATH to the depot path of your game, e.g. //depot/Game/Main/...
+
+pipeline {
+  agent { label 'windows' }
+
+  stages {
+    stage('Sync and build') {
+      steps {
+        // Your existing p4sync / checkout and build steps.
+        echo 'Build'
+      }
+    }
+  }
+
+  post {
+    success {
+      script {
+        env.DEV_UPDATE_TO = env.P4_CHANGELIST
+        env.DEV_UPDATE_FROM = currentBuild.previousSuccessfulBuild?.buildVariables?.DEV_UPDATE_TO ?: ''
+      }
+      withCredentials([string(credentialsId: 'steamgg-dev-updates-webhook', variable: 'STEAMGG_WEBHOOK_URL')]) {
+        bat 'Tools\\steamgg-dev-updates-windows-x64.exe --source perforce'
+      }
+    }
+  }
+}

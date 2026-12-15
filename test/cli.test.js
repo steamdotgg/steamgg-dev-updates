@@ -82,3 +82,34 @@ test("Gitea's merge message format is withheld", () => {
   const result = filterPublicChanges(["Merge pull request 'master' (#1144) from master into dev"], loadPublicFilter({}));
   assert.deepEqual(result.withheld.map((item) => item.reason), ["merge"]);
 });
+
+test("--changes - reads standard input, and --env-file supplies settings", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dev-update-list-"));
+  const envFile = path.join(dir, "dev-update.env");
+  fs.writeFileSync(envFile, "# settings\nDEV_UPDATE_TITLE=\"Nightly Build\"\nPUBLIC_BLOCK_WORDS=Project Nyx\n");
+  const out = execFileSync(process.execPath, [CLI, "--dry-run", "--changes", "-", "--env-file", envFile], {
+    cwd: dir, encoding: "utf8", input: "- Feat: Add Dark Pursuit\n- Feat: Project Nyx teaser\n# internal note\n",
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+  });
+  const sent = JSON.parse(out.slice(out.indexOf("{")));
+  assert.equal(sent.embeds[0].title, "Nightly Build");
+  assert.match(sent.embeds[0].description, /Add Dark Pursuit/);
+  assert.doesNotMatch(sent.embeds[0].description, /Nyx/);
+  assert.equal(sent.embeds[0].timestamp, undefined);
+  assert.match(out, /--dry-run \(list\)/);
+});
+
+test("--help, --version, and a wrong option still exits 0", () => {
+  const run = (...args) => {
+    const result = require("node:child_process").spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+    return { status: result.status, out: result.stdout + result.stderr };
+  };
+  assert.match(run("--help").out, /--changes <file>/);
+  assert.match(run("--version").out, /^\d+\.\d+\.\d+/);
+  const wrong = run("--nope");
+  assert.equal(wrong.status, 0);
+  assert.match(wrong.out, /Unknown option --nope/);
+  const outside = run("--dry-run", "--source", "svn");
+  assert.equal(outside.status, 0);
+  assert.match(outside.out, /Unknown source "svn"/);
+});

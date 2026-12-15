@@ -24,7 +24,7 @@ steps:
     commands:
       - git fetch --unshallow || true
       # Pin a release tag so a change here never surprises your build.
-      - npx --yes github:steamdotgg/steamgg-dev-updates#v1.0.0
+      - npx --yes github:steamdotgg/steamgg-dev-updates#v1.1.0
     when:
       event: [push]
       status: [success]

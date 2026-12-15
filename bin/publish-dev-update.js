@@ -1,54 +1,87 @@
 #!/usr/bin/env node
-// Run after a successful build. Reads the titles of the commits this build covers, drops what
-// players should not see, and posts the rest to your steam.gg game page.
-//
-//   node bin/publish-dev-update.js --dry-run   print what would be sent and what was withheld
-//   node bin/publish-dev-update.js             send it (needs STEAMGG_WEBHOOK_URL)
-//
-// Range, first one set wins:
-//   DEV_UPDATE_FROM / DEV_UPDATE_TO                  set it yourself
-//   GIT_PREVIOUS_SUCCESSFUL_COMMIT / GIT_COMMIT      Jenkins Git plugin
-//   GITHUB_EVENT_BEFORE / GITHUB_SHA                 GitHub Actions, Gitea Actions (pass the start as DEV_UPDATE_FROM)
-//   CI_COMMIT_BEFORE_SHA / CI_COMMIT_SHA             GitLab CI
-//   CI_PREV_COMMIT_SHA / CI_COMMIT_SHA               Woodpecker CI
-//   DRONE_COMMIT_BEFORE / DRONE_COMMIT_SHA           Drone CI
-// Without a start, only the newest commit is used.
-//
-// The script never fails your build: it exits 0 whether or not the update was sent.
-// Only commit titles are read. Authors, hashes, bodies and file lists never leave the build machine.
+// Run after a successful build. Reads the changes this build covers, drops what players should not
+// see, and posts the rest to your steam.gg game page. Never fails your build: it always exits 0.
 
-const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const { version } = require("../package.json");
 const { createUpdateEmbed } = require("../src/format");
 const { filterPublicChanges, loadPublicFilter } = require("../src/public-filter");
+const { readChanges } = require("../src/sources");
 const { postToSteamGg } = require("../src/steamgg");
 
-const dryRun = process.argv.includes("--dry-run");
-const env = process.env;
-const pick = (...names) => names.map((name) => env[name]?.trim()).find((value) => value && !/^0+$/.test(value));
-const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+const HELP = `steamgg-dev-updates ${version}
+Post a build's changes to your steam.gg game page (Announcements > Dev updates).
+
+Usage:
+  steamgg-dev-updates [--dry-run] [--source git|perforce|plastic] [--changes <file>|-]
+
+Options:
+  --dry-run          Print what would be sent and what was withheld. Sends nothing.
+  --source <name>    Read changes from git, perforce or plastic. Default: detected from this folder.
+  --changes <file>   Read changes from a file, one per line ("-" reads standard input).
+                     Works with any version control or build system.
+  --env-file <file>  Read settings from a KEY=value file (values already set in the environment win).
+  --help, --version
+
+Settings (environment variables):
+  STEAMGG_WEBHOOK_URL     The URL from the steam.gg game team page. Keep it secret.
+  DEV_UPDATE_FROM/_TO     The range of this build (commits, changelists or changesets).
+  DEV_UPDATE_TITLE, DEV_UPDATE_INTRO, DEV_UPDATE_STATUS, DEV_UPDATE_NOTE
+  PUBLIC_CHANGE_TYPES, PUBLIC_SKIP_MARKERS, PUBLIC_BLOCK_WORDS, PUBLIC_ISSUE_KEYS
+
+Full guide: https://github.com/steamdotgg/steamgg-dev-updates
+`;
+
+function parseArgs(argv) {
+  const options = { dryRun: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    const value = () => {
+      const next = argv[i + 1];
+      if (next === undefined || (next.startsWith("--") && next !== "-")) throw new Error(`${arg} needs a value`);
+      i += 1;
+      return next;
+    };
+    if (arg === "--dry-run") options.dryRun = true;
+    else if (arg === "--source") options.source = value().toLowerCase();
+    else if (arg === "--changes") options.changesFile = value();
+    else if (arg === "--env-file") options.envFile = value();
+    else if (arg === "--help" || arg === "-h") options.help = true;
+    else if (arg === "--version" || arg === "-v") options.version = true;
+    else throw new Error(`Unknown option ${arg}. See --help.`);
+  }
+  return options;
+}
+
+/** KEY=value lines, # comments; quotes around a value are removed. Existing variables win. */
+function loadEnvFile(file, env) {
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!match || line.trim().startsWith("#")) continue;
+    const value = match[2].replace(/^(['"])(.*)\1$/, "$2");
+    if (env[match[1]] === undefined) env[match[1]] = value;
+  }
+}
 
 async function main() {
-  const to = pick("DEV_UPDATE_TO", "GIT_COMMIT", "GITHUB_SHA", "CI_COMMIT_SHA", "DRONE_COMMIT_SHA") || "HEAD";
-  const from = pick("DEV_UPDATE_FROM", "GIT_PREVIOUS_SUCCESSFUL_COMMIT", "GITHUB_EVENT_BEFORE", "CI_COMMIT_BEFORE_SHA",
-    "CI_PREV_COMMIT_SHA", "DRONE_COMMIT_BEFORE");
-  const range = from ? [`${from}..${to}`] : ["-1", to];
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) return void process.stdout.write(HELP);
+  if (options.version) return void console.log(version);
+  const env = process.env;
+  if (options.envFile) loadEnvFile(options.envFile, env);
 
-  const subjects = git("log", "--no-merges", "--format=%s", ...range)
-    .split("\n").map((line) => line.trim()).filter(Boolean).reverse();
-  const { published, withheld } = filterPublicChanges(subjects, loadPublicFilter(env));
+  const { source, changes, timestamp } = readChanges({ source: options.source, changesFile: options.changesFile, env });
+  const { published, withheld } = filterPublicChanges(changes, loadPublicFilter(env));
   for (const item of withheld) console.log(`Withheld (${item.reason}): ${item.change}`);
 
   if (published.length === 0) {
-    console.log(`None of the ${subjects.length} commit(s) in this build is public. Nothing to send.`);
+    console.log(`None of the ${changes.length} change(s) from ${source} is public. Nothing to send.`);
     return;
   }
 
-  // The newest commit's time, so a rerun of the same build sends identical content.
-  const timestamp = git("log", "-1", "--format=%cI", to).trim();
-  const embed = createUpdateEmbed(published, { timestamp, env });
-
-  if (dryRun) {
-    console.log("--dry-run: this would be sent (nothing was sent):");
+  const embed = createUpdateEmbed(published, { timestamp: timestamp ?? undefined, env });
+  if (options.dryRun) {
+    console.log(`--dry-run (${source}): this would be sent (nothing was sent):`);
     console.log(JSON.stringify({ embeds: [embed] }, null, 2));
     return;
   }
@@ -61,7 +94,7 @@ async function main() {
 
 // Always exit 0; process.exit() is avoided because it can cut off output written to a pipe.
 main().catch((error) => {
-  console.error(`Could not prepare the dev update: ${error.message}`);
+  console.error(`steamgg-dev-updates: ${error.message}`);
 }).finally(() => {
   process.exitCode = 0;
 });
